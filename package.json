@@ -1,0 +1,14 @@
+{
+  "name": "mxmlsm-rewards",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Website program loyalitas (rewards) untuk toko mxmlsm.",
+  "scripts": {
+    "start": "bun server.js",
+    "dev": "bun --watch server.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15"
+  }
+}
