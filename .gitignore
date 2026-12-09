@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.cloud-attachments/
+.freebuff/
+desktop.ini
+*.log
+*.db
+*.sqlite
+*.sqlite3
+data/
