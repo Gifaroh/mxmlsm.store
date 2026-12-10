@@ -15,3 +15,5 @@ Beranda dan gambar/CSS, daftar akun uji, login/logout, akses admin dan penolakan
 
 ## Batasan
 Sintaks JS dan smoke test tampilan/config diperiksa; instalasi dependensi, bundling Wrangler, transaksi Turso dan deployment aktual belum diuji. Batas CPU Workers Free dapat menghambat PBKDF2 100.000 iterasi atau impor besar; jangan menurunkan keamanan password untuk mengatasi limit. Password lama scrypt tidak kompatibel. Klaim berdasarkan nomor pesanan dan pendaftaran HP belum memverifikasi kepemilikan; perlu mitigasi sebelum pelanggan nyata. Tidak ada rate limiting login khusus; tambahkan sebelum publikasi. Admin menggunakan secret dashboard saat login; sesi lama tidak otomatis dicabut ketika password diganti. Jangan hubungkan domain sebelum pengujian selesai.
+
+Trigger Cloudflare deployment
