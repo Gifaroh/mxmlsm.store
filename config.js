@@ -1,5 +1,6 @@
 // Aturan poin dan tier mxmlsm.
 // Poin dihitung dari varian produk yang dibeli, bukan dari harga.
+// Tier based on total poin (lifetime): Silver 0-24, Gold 25-69, Platinum 70-149, Diamond 150+.
 
 export const VARIAN = [
   {
@@ -41,21 +42,21 @@ export const TIERS = [
   {
     id: 'gold',
     nama: 'Gold',
-    min: 5,
+    min: 25,
     bonus: 1.05,
     benefit: 'Bonus 5% poin dan penukaran sampai Rp15.000.'
   },
   {
     id: 'platinum',
     nama: 'Platinum',
-    min: 15,
+    min: 70,
     bonus: 1.1,
     benefit: 'Bonus 10% poin dan penukaran sampai Rp30.000.'
   },
   {
     id: 'diamond',
     nama: 'Diamond',
-    min: 30,
+    min: 150,
     bonus: 1.15,
     benefit: 'Bonus 15% poin. 10 poin ditukar Rp30.000.'
   },
@@ -96,6 +97,16 @@ export function nextTier(totalPoin = 0) {
   const idx = TIERS.findIndex((t) => t.id === current.id);
   return TIERS[idx + 1] || null;
 }
+
+// Teks rentang tier, contoh: "0–24 poin", "25–69 poin", "150+ poin".
+export function rentangTier(tier) {
+  const idx = TIERS.findIndex((t) => t.id === tier.id);
+  const next = TIERS[idx + 1];
+  if (!next) return `${angkaBulat(tier.min)}+ poin`;
+  return `${angkaBulat(tier.min)}–${angkaBulat(next.min - 1)} poin`;
+}
+
+const angkaBulat = (n) => String(Math.round(Number(n) || 0));
 
 export function tierIndex(id) {
   const i = TIERS.findIndex((t) => t.id === id);

@@ -305,42 +305,93 @@ h3 { font-family: var(--serif); font-weight: 400; font-size: 1.35rem; margin: 0 
 .reward-card.tier-gold .reward-points { color: #6d4f10; }
 .reward-card.tier-gold:hover { box-shadow: 0 10px 30px -20px rgba(184, 148, 60, .55); }
 
-/* Platinum: kilau maksimal */
+/* Platinum: baja-titanium gelap. Sama mewahnya dengan Diamond, tapi lebih tenang:
+   tanpa bingkai dalam, kilau lebih tipis, dan tanpa tanda berlian. */
 .tier-card.tier-platinum {
   background:
-    radial-gradient(120% 95% at 20% 0%, rgba(255, 255, 255, .95), transparent 60%),
-    linear-gradient(165deg, #ffffff, #f2f0ea 78%);
-  border-color: rgba(46, 46, 46, .3);
+    radial-gradient(80% 62% at 16% 0%, rgba(209, 219, 232, .22), transparent 58%),
+    radial-gradient(65% 50% at 90% 100%, rgba(148, 163, 184, .16), transparent 62%),
+    linear-gradient(165deg, #3a4150 0%, #262b36 54%, #181d26 100%);
+  border-color: rgba(207, 219, 234, .30);
+  color: #f2f5f9;
+  box-shadow: 0 16px 38px -22px rgba(24, 29, 38, .55), inset 0 1px 0 rgba(255,255,255,.12);
 }
 .tier-card.tier-platinum::before {
-  opacity: .95;
-  background: linear-gradient(115deg, transparent 34%, rgba(255,255,255,.95) 50%, transparent 66%);
-  animation: kilau-lewat 4.6s cubic-bezier(.4,0,.6,1) infinite;
+  opacity: .45;
+  background: linear-gradient(115deg, transparent 36%, rgba(255,255,255,.14) 50%, transparent 64%);
+  animation: kilau-lewat 8s cubic-bezier(.4,0,.6,1) infinite;
 }
-.reward-card.tier-platinum .chip { color: #2e2e2e; border-color: rgba(46, 46, 46, .3); background: rgba(255,255,255,.6); }
-.reward-card.tier-platinum .reward-points { color: #1f1e1c; text-shadow: 0 1px 12px rgba(255, 255, 255, .95); }
-.reward-card.tier-platinum:hover { box-shadow: 0 14px 38px -20px rgba(46, 46, 46, .35); }
+.reward-card.tier-platinum .chip {
+  color: #dde5f0; border-color: rgba(207, 219, 234, .36); background: rgba(255, 255, 255, .06);
+  letter-spacing: .26em;
+}
+.reward-card.tier-platinum .reward-points { color: #ffffff; text-shadow: 0 1px 12px rgba(190, 205, 226, .45); }
+.reward-card.tier-platinum .reward-points small { color: rgba(221, 229, 240, .74); }
+.reward-card.tier-platinum h3 { color: #ffffff; font-weight: 500; }
+.reward-card.tier-platinum .reward-desc { color: rgba(221, 229, 240, .82); }
+.reward-card.tier-platinum .reward-stock { color: rgba(221, 229, 240, .68); }
+.reward-card.tier-platinum:hover {
+  border-color: rgba(207, 219, 234, .52);
+  box-shadow: 0 18px 42px -20px rgba(24, 29, 38, .62);
+}
+.reward-card.tier-platinum .btn-gold { background: #f2f5f9; color: #181d26; }
+.reward-card.tier-platinum .btn-gold:hover { background: #ffffff; color: #181d26; }
+.reward-card.tier-platinum .btn-disabled { background: rgba(255,255,255,.07); color: rgba(221,229,240,.62); border-color: rgba(207,219,234,.22); }
 
-/* Diamond: biru dengan kilau maksimal */
+/* Diamond: biru safir gelap, tenang dan mewah. Bukan kilau ramai. */
 .tier-card.tier-diamond {
+  /* sabuk biru dalam dengan lapisan cahaya sangat tipis di tepi bawah */
   background:
-    radial-gradient(120% 95% at 20% 0%, rgba(120, 170, 240, .38), transparent 62%),
-    linear-gradient(165deg, #eef4fd, #e2ecfa 78%);
-  border-color: rgba(72, 118, 190, .42);
+    radial-gradient(85% 70% at 18% 0%, rgba(146, 190, 255, .28), transparent 58%),
+    radial-gradient(70% 55% at 88% 100%, rgba(92, 145, 225, .20), transparent 62%),
+    linear-gradient(165deg, #12263f 0%, #0c1c30 52%, #081524 100%);
+  border-color: rgba(180, 210, 250, .34);
+  color: #eef4fd;
+  box-shadow: 0 18px 44px -22px rgba(8, 24, 46, .62), inset 0 1px 0 rgba(255,255,255,.14);
+}
+/* garis dalam tipis, seperti bingkai perhiasan */
+.tier-card.tier-diamond::after {
+  content: '';
+  position: absolute; inset: 8px; z-index: 0; pointer-events: none;
+  border: 1px solid rgba(190, 216, 252, .22); border-radius: calc(var(--radius) - 8px);
 }
 .tier-card.tier-diamond::before {
-  opacity: 1;
-  background: linear-gradient(115deg, transparent 32%, rgba(255, 255, 255, .95) 50%, transparent 68%);
-  animation: kilau-lewat 3.8s cubic-bezier(.4,0,.6,1) infinite;
+  opacity: .62;
+  background: linear-gradient(115deg, transparent 34%, rgba(255,255,255,.20) 50%, transparent 66%);
+  animation: kilau-lewat 6.5s cubic-bezier(.4,0,.6,1) infinite;
 }
 .reward-card.tier-diamond .chip {
-  color: #26456b; border-color: rgba(72, 118, 190, .45); background: rgba(255, 255, 255, .55);
+  color: #cfe2fb; border-color: rgba(190, 216, 252, .42); background: rgba(255, 255, 255, .07);
+  letter-spacing: .28em;
 }
-.reward-card.tier-diamond .reward-points { color: #16324f; text-shadow: 0 1px 14px rgba(255, 255, 255, .95); }
-.reward-card.tier-diamond h3 { color: #16324f; }
-.reward-card.tier-diamond .reward-desc { color: #3f587a; }
-.reward-card.tier-diamond:hover { box-shadow: 0 16px 42px -20px rgba(72, 118, 190, .45); }
+.reward-card.tier-diamond .reward-points { color: #ffffff; text-shadow: 0 1px 16px rgba(159, 199, 255, .55); }
+.reward-card.tier-diamond .reward-points small { color: rgba(207, 226, 251, .78); }
+.reward-card.tier-diamond h3 { color: #ffffff; font-weight: 500; letter-spacing: .01em; }
+.reward-card.tier-diamond .reward-desc { color: rgba(214, 230, 250, .84); }
+.reward-card.tier-diamond .reward-stock { color: rgba(207, 226, 251, .72); }
+.reward-card.tier-diamond:hover {
+  border-color: rgba(190, 216, 252, .62);
+  box-shadow: 0 22px 52px -20px rgba(8, 24, 46, .72), 0 0 0 1px rgba(190,216,252,.18);
+}
+/* tombol tukar pada kartu Diamond: terang, tetap mudah dibaca */
+.reward-card.tier-diamond .btn-gold { background: #eef4fd; color: #0c1c30; }
+.reward-card.tier-diamond .btn-gold:hover { background: #ffffff; color: #0c1c30; }
+.reward-card.tier-diamond .btn-disabled { background: rgba(255,255,255,.08); color: rgba(207,226,251,.66); border-color: rgba(190,216,252,.24); }
 
+/* aksara berlian kecil untuk menandai tier Diamond */
+.tier-diamond-mark {
+  display: inline-block; vertical-align: -.08em; margin-right: .35em;
+  width: .78em; height: .78em; transform: rotate(45deg);
+  border: 1.5px solid currentColor; border-radius: 2px;
+  background: linear-gradient(135deg, rgba(255,255,255,.85), rgba(159,199,255,.35));
+}
+.reward-tier-head-diamond .h3 { color: #0c1c30; }
+.reward-tier-head-diamond .tier-diamond-mark { color: #2f6fbf; }
+.reward-tier-head-diamond .tier-min { color: #2f6fbf; }
+.reward-tier-head-diamond .reward-tier-note { color: #405a76; }
+.reward-tier-head-platinum .h3 { color: #262b36; }
+.reward-tier-head-platinum .tier-min { color: #5b6b82; }
+.reward-tier-head-platinum .reward-tier-note { color: #5b6b82; }
 @media (prefers-reduced-motion: reduce) {
   .tier-card::before { animation: none !important; opacity: .2; }
   .tier-card.tier-silver::before { opacity: 0; }
@@ -349,8 +400,20 @@ h3 { font-family: var(--serif); font-weight: 400; font-size: 1.35rem; margin: 0 
 /* kartu poin pelanggan mengikuti tier yang sama */
 .poin-card { position: relative; overflow: hidden; }
 .poin-card .stat-tier { font-size: 3rem; }
-.tier-card.tier-diamond .stat-tier { color: #16324f; text-shadow: 0 1px 14px rgba(255, 255, 255, .9); }
-.tier-card.tier-platinum .stat-tier { color: #1f1e1c; text-shadow: 0 1px 12px rgba(255, 255, 255, .95); }
+.tier-card.tier-diamond .stat-label,
+.tier-card.tier-diamond .stat-hint,
+.tier-card.tier-diamond .stat-value small { color: rgba(207, 226, 251, .78); }
+.tier-card.tier-diamond .stat-value { color: #ffffff; }
+.tier-card.tier-diamond .stat-tier { color: #ffffff; text-shadow: 0 1px 18px rgba(159, 199, 255, .55); }
+.tier-card.tier-diamond .progress { background: rgba(207, 226, 251, .18); }
+.tier-card.tier-diamond .progress span { background: linear-gradient(90deg, #6ea8ff, #dbeaff); }
+.tier-card.tier-platinum .stat-label,
+.tier-card.tier-platinum .stat-hint,
+.tier-card.tier-platinum .stat-value small { color: rgba(221, 229, 240, .74); }
+.tier-card.tier-platinum .stat-value { color: #ffffff; }
+.tier-card.tier-platinum .stat-tier { color: #ffffff; text-shadow: 0 1px 14px rgba(190, 205, 226, .45); }
+.tier-card.tier-platinum .progress { background: rgba(221, 229, 240, .16); }
+.tier-card.tier-platinum .progress span { background: linear-gradient(90deg, #9fb0c7, #eef2f8); }
 .tier-card.tier-gold .stat-tier { color: #6d4f10; }
 .tier-card.tier-silver .stat-tier { color: #3a3835; }
 .reward-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; }

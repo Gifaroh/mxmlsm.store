@@ -1,14 +1,16 @@
 {
   "name": "mxmlsm-rewards",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Website program loyalitas (rewards) untuk toko mxmlsm.",
   "scripts": {
-    "start": "bun server.js",
-    "dev": "bun --watch server.js"
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
   }
 }

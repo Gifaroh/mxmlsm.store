@@ -1,4 +1,27 @@
+import { createDatabase, DURASI_SESI } from './db.js';
+
 import {
+  homePage,
+  poinPage,
+  adminPage,
+  authPage,
+  forbiddenPage,
+  notFoundPage,
+} from './views.js';
+import { klaimPage, riwayatPage } from './views-akun.js';
+
+export default { async fetch(req,env) {
+const path0 = new URL(req.url).pathname;
+if (path0 === '/style.css' || path0 === '/logo.png' || path0.startsWith('/produk/')) return env.ASSETS.fetch(req);
+if (!env.TURSO_DATABASE_URL || !env.TURSO_AUTH_TOKEN || !env.ADMIN_USERNAME || !env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length<16 || !env.API_KEY) return new Response('Configuration incomplete',{status:503});
+const database = createDatabase(env);
+try {
+await database.initialize();
+return await handle(req,env,database);
+} catch(e) { console.error('Request failed',e.name); return new Response('Layanan sementara tidak tersedia',{status:503}); } finally { database.close(); }
+}};
+async function handle(req,env,database) {
+const {
   listRewards,
   listPesanan,
   listPesananPelanggan,
@@ -19,25 +42,11 @@ import {
   akunDariSesi,
   hapusSesi,
   pastikanAdmin,
-  DURASI_SESI,
-} from './db.js';
-import {
-  homePage,
-  poinPage,
-  adminPage,
-  authPage,
-  forbiddenPage,
-  notFoundPage,
-} from './views.js';
-import { klaimPage, riwayatPage } from './views-akun.js';
-
-const PORT = Number(process.env.PORT) || 3000;
-const HOST = '0.0.0.0';
-const PUBLIC = new URL('./public/', import.meta.url);
-const API_KEY = process.env.API_KEY || '';
-
+  
+} = database;
+const API_KEY=env.API_KEY;
 const html = (body, status = 200) =>
-  new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control':'no-store' } });
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -49,12 +58,6 @@ async function formData(req) {
   } catch {
     return {};
   }
-}
-
-function asset(pathname) {
-  const rel = pathname.replace(/^\/+/, '');
-  if (!rel || !/^[a-zA-Z0-9._/-]+$/.test(rel) || rel.includes('..')) return null;
-  return Bun.file(new URL(rel, PUBLIC));
 }
 
 // ---- cookie dan sesi ----
@@ -82,15 +85,8 @@ const alamatAman = (s) => {
 // ---- akun admin ----
 // Admin masuk lewat halaman /masuk yang sama dengan pelanggan. Bedanya hanya peran
 // di tabel akun: peran 'admin' membuka /admin/*, peran 'pelanggan' tidak.
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-if (ADMIN_PASSWORD.length < 16 || !API_KEY) throw new Error('Set ADMIN_PASSWORD (16+ chars) and API_KEY');
-
-{
-  const hasil = (await pastikanAdmin({ username: ADMIN_USERNAME, password: ADMIN_PASSWORD }));
-  if (!hasil.ok) throw new Error(hasil.pesan);
-}
-
+const ADMIN_USERNAME=env.ADMIN_USERNAME;
+const ADMIN_PASSWORD=env.ADMIN_PASSWORD;
 const isAdmin = (akun) => akun?.peran === 'admin';
 const berandaAkun = (akun) => (isAdmin(akun) ? '/admin' : '/poin');
 
@@ -125,13 +121,14 @@ async function renderAdmin(q = {}, user = null) {
 // klaim nomor pesanan, dan kode redeem milik pelanggan yang sedang masuk.
 async function renderPoin(akun, { pesan = '', ok = false, error = '', result = null, values = {} } = {}) {
   const stok = {};
-  for (const r of (await listRewards())) stok[r.kategori] = (await stokKategori(r.kategori));
+  const rewards = await listRewards();
+  for (const kategori of new Set(rewards.map(r=>r.kategori))) stok[kategori] = await stokKategori(kategori);
   const pelanggan = akun && !isAdmin(akun) ? (await getPelanggan(akun.hp)) : null;
   return html(
     poinPage({
       user: akun,
       pelanggan,
-      rewards: (await listRewards()),
+      rewards,
       vouchers: pelanggan ? (await listVoucher(akun.hp)) : [],
       pesanan: pelanggan ? (await listPesananPelanggan(akun.hp)) : [],
       stok,
@@ -157,23 +154,13 @@ async function renderRiwayat(akun) {
   return html(riwayatPage({ user: akun, pelanggan, pesanan: (await listPesananPelanggan(akun.hp)) }));
 }
 
-const server = Bun.serve({
-  port: PORT,
-  hostname: HOST,
-  async fetch(req) {
     const url = new URL(req.url);
     const path = url.pathname;
     const method = req.method;
     try {
       const tokenSesi = cookie(req, 'sesi');
       const user = (await akunDariSesi(tokenSesi));
-      if (method === 'POST' && !path.startsWith('/api/') && req.headers.get('sec-fetch-site') === 'cross-site') return new Response('Forbidden', {status:403});
-      if (path === '/style.css' || path === '/logo.png' || path.startsWith('/produk/')) {
-        const file = asset(path);
-        if (file && (await file.exists())) return new Response(file);
-        return new Response('Not found', { status: 404 });
-      }
-
+      if (method === 'POST' && !path.startsWith('/api/') && (req.headers.get('sec-fetch-site') === 'cross-site' || (req.headers.get('origin') && req.headers.get('origin') !== url.origin))) return new Response('Forbidden', {status:403});
       if (path === '/' && method === 'GET') {
         return html(homePage({ user }));
       }
@@ -219,6 +206,7 @@ const server = Bun.serve({
       }
 
       if (path === '/masuk' && method === 'POST') {
+        await pastikanAdmin({username:ADMIN_USERNAME,password:ADMIN_PASSWORD});
         const data = await formData(req);
         const hasil = (await masukAkun({ username: data.username, password: data.password }));
         if (!hasil.ok)
@@ -325,7 +313,8 @@ const server = Bun.serve({
       }
 
       if (path === '/admin/export/pelanggan.csv' || path === '/admin/export/pesanan.csv') {
-        const csv = (judul, baris) => [judul, ...baris].map((r) => r.join(',')).join('\n');
+        const cell = v => { let t=String(v??''); if(typeof v==='string' && /^[\s]*[=+@-]/.test(t)) t="'"+t; return '"'+t.replace(/"/g,'""')+'"'; };
+        const csv = (judul, baris) => [judul, ...baris].map(r=>r.map(cell).join(',')).join('\n');
         let isi;
         let nama;
         if (path.includes('pelanggan')) {
@@ -376,7 +365,7 @@ const server = Bun.serve({
         }
         if (!teks.trim()) {
           setFlash('Tidak ada data. Pilih file CSV atau tempel data pesanan.', false);
-          return lihat('/admin');
+          return renderAdmin({},user);
         }
         const hasil = (await importPesanan(teks));
         setFlash(
@@ -386,14 +375,14 @@ const server = Bun.serve({
           hasil.ditambah > 0,
           hasil.galat || []
         );
-        return lihat('/admin');
+        return renderAdmin({},user);
       }
 
       if (path === '/admin/pesanan' && method === 'POST') {
         const data = await formData(req);
         const hasil = (await tambahPesanan(data));
         setFlash(hasil.ok ? `Pesanan ${hasil.nomor} ditambahkan.` : hasil.pesan, hasil.ok);
-        return lihat('/admin');
+        return renderAdmin({},user);
       }
 
       if (path === '/admin/redeem/upload' && method === 'POST') {
@@ -404,7 +393,7 @@ const server = Bun.serve({
           hasil.ditambah > 0,
           hasil.galat || []
         );
-        return lihat('/admin');
+        return renderAdmin({},user);
       }
 
       // ---- API untuk sistem lain (opsional) ----
@@ -441,10 +430,4 @@ const server = Bun.serve({
         500
       );
     }
-  },
-});
-
-console.log(`mxmlsm rewards siap di http://${HOST}:${server.port}`);
-console.log(
-  `Panel admin: http://${HOST}:${server.port}/admin · masuk lewat /masuk dengan username "${ADMIN_USERNAME}" dan password ${process.env.ADMIN_PASSWORD ? 'dari ADMIN_PASSWORD' : 'bawaan, segera ganti'}`
-);
+}

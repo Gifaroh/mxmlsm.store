@@ -1,26 +1,27 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { TIERS, tierFor, tierIndex, hitungPoin, round2, REWARDS, KATEGORI_REWARD } from './config.js';
 
-import { createClient } from '@libsql/client';
-import { AsyncLocalStorage } from 'node:async_hooks';
-const url = process.env.TURSO_DATABASE_URL;
-const authToken = process.env.TURSO_AUTH_TOKEN;
+import { createClient } from '@libsql/client/web';
+export const DURASI_SESI = 60 * 60 * 24 * 30;
+export function createDatabase(env) {
+const url = env.TURSO_DATABASE_URL.replace(/^libsql:/, "https:");
+const authToken = env.TURSO_AUTH_TOKEN;
 if (!url || !authToken) throw new Error('Turso configuration missing');
 const client = createClient({ url, authToken });
-const context = new AsyncLocalStorage();
-const execute = (sql, args = []) => (context.getStore() || client).execute({sql,args});
+let activeTx = null;
+const execute = (sql, args = []) => (activeTx || client).execute({sql,args});
 const statement = sql => ({
   all: async (...args) => (await execute(sql,args)).rows,
   get: async (...args) => (await execute(sql,args)).rows[0],
   run: async (...args) => { const r = await execute(sql,args); return {changes:r.rowsAffected,lastInsertRowid:r.lastInsertRowid}; }
 });
-export const db = {
+const db = {
   query: statement, prepare: statement,
   exec: async sql => { for (const q of sql.split(';').map(x=>x.trim()).filter(Boolean)) await execute(q); },
-  transaction: fn => async () => { const tx = await client.transaction('write'); try { const result = await context.run(tx,fn); await tx.commit(); return result; } catch(e) { await tx.rollback(); throw e; } finally { tx.close(); } }
+  transaction: fn => async () => { const tx = await client.transaction('write'); try { activeTx = tx; const result = await fn(); await tx.commit(); return result; } catch(e) { await tx.rollback(); throw e; } finally { activeTx = null; tx.close(); } }
 };
 
-await db.exec(`
+const schema = `
 CREATE TABLE IF NOT EXISTS pesanan (
   nomor TEXT PRIMARY KEY,
   qty_1l INTEGER NOT NULL DEFAULT 0,
@@ -91,45 +92,29 @@ CREATE TABLE IF NOT EXISTS sesi (
   dibuat_pada TEXT NOT NULL,
   kedaluwarsa TEXT NOT NULL
 );
-`);
-
-await execute("DELETE FROM sesi WHERE kedaluwarsa <= ?", [new Date().toISOString()]);
-
-// database lama belum punya kolom peran (pelanggan / admin)
-const kolomAkun = (await db.query('PRAGMA table_info(akun)').all()).map((k) => k.name);
-if (!kolomAkun.includes('peran'))
-  await db.exec("ALTER TABLE akun ADD COLUMN peran TEXT NOT NULL DEFAULT 'pelanggan'");
+`;
 
 const now = () => new Date().toISOString();
-
-// Daftar reward mengikuti config.js: 3 pilihan untuk setiap tier.
-// Baris reward lama yang kategorinya tidak dipakai lagi dibuang.
-const daftarKategori = KATEGORI_REWARD.map((k) => `'${k}'`).join(', ');
-
-{
-  const cari = db.prepare('SELECT id FROM reward WHERE kategori = ? AND poin = ? AND min_tier = ?');
-  const ubah = db.prepare('UPDATE reward SET nama = ?, deskripsi = ?, stok_teks = ? WHERE id = ?');
-  const ins = db.prepare(
-    'INSERT INTO reward (nama, deskripsi, poin, min_tier, kategori, stok_teks) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  for (const r of REWARDS) {
-    const ada = (await cari.get(r.kategori, r.poin, r.min_tier));
-    if (ada) (await ubah.run(r.nama, r.deskripsi, 'Sesuai stok', ada.id));
-    else (await ins.run(r.nama, r.deskripsi, r.poin, r.min_tier, r.kategori, 'Sesuai stok'));
-  }
+async function initialize() {
+  try { if ((await execute("SELECT version FROM app_schema WHERE version=1")).rows.length) return; } catch(e) { if (!String(e).includes('no such table')) throw e; }
+  const statements = schema.split(';').map(x=>x.trim()).filter(Boolean).map(sql=>({sql,args:[]}));
+  statements.push({sql:'CREATE TABLE IF NOT EXISTS app_schema (version INTEGER PRIMARY KEY)',args:[]});
+  statements.push({sql:'CREATE UNIQUE INDEX IF NOT EXISTS reward_identity ON reward(kategori,poin,min_tier)',args:[]});
+  for (const r of REWARDS) statements.push({sql:'INSERT OR IGNORE INTO reward (nama,deskripsi,poin,min_tier,kategori,stok_teks) VALUES (?,?,?,?,?,?)',args:[r.nama,r.deskripsi,r.poin,r.min_tier,r.kategori,'Sesuai stok']});
+  statements.push({sql:'INSERT OR IGNORE INTO app_schema VALUES (1)',args:[]});
+  await client.batch(statements,'write');
 }
-
 // ---- pesanan ----
-export const listPesanan = async (limit = 100) =>
+const listPesanan = async (limit = 100) =>
   (await db.query('SELECT * FROM pesanan ORDER BY dibuat_pada DESC, nomor DESC LIMIT ?').all(limit));
 
-export const listPesananPelanggan = async (hp) =>
+const listPesananPelanggan = async (hp) =>
   (await db.query('SELECT * FROM pesanan WHERE hp_klaim = ? ORDER BY dibuat_pada DESC').all(hp));
 
-export const getPesanan = async (nomor) =>
+const getPesanan = async (nomor) =>
   (await db.query('SELECT * FROM pesanan WHERE nomor = ?').get(nomor)) || null;
 
-export async function tambahPesanan({ nomor, qty_1l, qty_100ml, qty_60ml }) {
+async function tambahPesanan({ nomor, qty_1l, qty_100ml, qty_60ml }) {
   const bersih = String(nomor || '').trim().toUpperCase();
   if (bersih.length < 4) return { ok: false, pesan: 'Nomor pesanan minimal 4 karakter.' };
   if (!/^[A-Z0-9-]+$/.test(bersih))
@@ -184,7 +169,7 @@ const ALIAS = {
 
 const cocok = (judul, kunci) => ALIAS[kunci].some((a) => judul.includes(a));
 
-export async function importPesanan(teks) {
+async function importPesanan(teks) {
   const baris = String(teks || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -243,13 +228,13 @@ export async function importPesanan(teks) {
 }
 
 // ---- kode redeem Shopee ----
-export const listKodeRedeem = async (limit = 200) =>
+const listKodeRedeem = async (limit = 200) =>
   (await db.query('SELECT * FROM kode_redeem ORDER BY status ASC, id DESC LIMIT ?').all(limit));
 
-export const stokKategori = async (kategori) =>
+const stokKategori = async (kategori) =>
   (await db.query("SELECT COUNT(*) AS n FROM kode_redeem WHERE status = 'tersedia' AND kategori = ?").get(kategori)).n;
 
-export async function importKodeRedeem(teks) {
+async function importKodeRedeem(teks) {
   const baris = String(teks || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -292,10 +277,10 @@ function normalKategori(s) {
 }
 
 // ---- pelanggan ----
-export const getPelanggan = async (hp) =>
+const getPelanggan = async (hp) =>
   (await db.query('SELECT * FROM pelanggan WHERE hp = ?').get(hp)) || null;
 
-export const listPelanggan = async () =>
+const listPelanggan = async () =>
   (await db.query(
     `SELECT p.*,
       (SELECT COUNT(*) FROM pesanan o WHERE o.hp_klaim = p.hp) AS jumlah_pesanan,
@@ -303,12 +288,12 @@ export const listPelanggan = async () =>
      FROM pelanggan p ORDER BY p.total_poin DESC`
   ).all());
 
-export const listVoucher = async (hp) =>
+const listVoucher = async (hp) =>
   (await db.query('SELECT * FROM voucher WHERE hp = ? ORDER BY id DESC').all(hp));
 
-export const listRewards = async () => (await db.query('SELECT * FROM reward ORDER BY poin ASC').all());
+const listRewards = async () => (await db.query('SELECT * FROM reward ORDER BY poin ASC').all());
 
-export const statistik = async () => ({
+const statistik = async () => ({
   totalPesanan: (await db.query('SELECT COUNT(*) AS n FROM pesanan').get()).n,
   pesananBelum: (await db.query("SELECT COUNT(*) AS n FROM pesanan WHERE status = 'belum'").get()).n,
   totalPelanggan: (await db.query('SELECT COUNT(*) AS n FROM pelanggan').get()).n,
@@ -320,7 +305,7 @@ export const statistik = async () => ({
 // ---- klaim ----
 const cap = (s) => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
 
-export function normalisasiHp(input) {
+function normalisasiHp(input) {
   let s = String(input || '').replace(/[^0-9+]/g, '');
   if (!s) return { ok: false, pesan: 'Masukkan nomor HP.' };
   s = s.replace(/^\+?62/, '0');
@@ -329,7 +314,7 @@ export function normalisasiHp(input) {
   return { ok: true, nilai: s };
 }
 
-export async function klaimPoin(nomorInput, hpInput) {
+async function klaimPoin(nomorInput, hpInput) {
   const nomor = String(nomorInput || '').trim().toUpperCase().replace(/\s+/g, '');
   const hp = normalisasiHp(hpInput);
 
@@ -397,7 +382,7 @@ export async function klaimPoin(nomorInput, hpInput) {
   return { ok: true, nomor, ...hasil, tierBaru: tierFor(hasil.totalBaru), hp: hp.nilai };
 }
 
-export async function tukarReward(hpInput, rewardId) {
+async function tukarReward(hpInput, rewardId) {
   return db.transaction(async () => {
   const hp = normalisasiHp(hpInput);
   if (!hp.ok) return { ok: false, pesan: hp.pesan };
@@ -453,22 +438,22 @@ export async function tukarReward(hpInput, rewardId) {
 // ---- akun pelanggan (username + password) ----
 const USERNAME_RE = /^[A-Za-z0-9._]{3,20}$/;
 const MIN_PASSWORD = 8;
-export const DURASI_SESI = 60 * 60 * 24 * 30; // 30 hari
 
-function hashSandi(sandi) {
+
+async function derive(sandi,salt) {
+  const key = await crypto.subtle.importKey('raw',new TextEncoder().encode(sandi),'PBKDF2',false,['deriveBits']);
+  return Buffer.from(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:Buffer.from(salt,'hex'),iterations:100000},key,256));
+}
+async function hashSandi(sandi) {
   const salt = randomBytes(16).toString('hex');
-  const kunci = scryptSync(String(sandi), salt, 32).toString('hex');
-  return `scrypt$${salt}$${kunci}`;
+  return `pbkdf2$${salt}$${(await derive(sandi,salt)).toString('hex')}`;
 }
-
-function cocokSandi(sandi, tersimpan) {
-  const bagian = String(tersimpan || '').split('$');
-  if (bagian.length !== 3 || bagian[0] !== 'scrypt') return false;
-  const kunci = scryptSync(String(sandi), bagian[1], 32);
-  const asli = Buffer.from(bagian[2], 'hex');
-  return kunci.length === asli.length && timingSafeEqual(kunci, asli);
+async function cocokSandi(sandi,tersimpan) {
+  const [type,salt,hash] = String(tersimpan||'').split('$');
+  if(type !== 'pbkdf2' || !/^[a-f0-9]{32}$/.test(salt||'') || !/^[a-f0-9]{64}$/.test(hash||'') || sandi.length>256) return false;
+  return timingSafeEqual(await derive(sandi,salt),Buffer.from(hash,'hex'));
 }
-
+async function equalSecret(a,b) { const digest = async x=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x))); return timingSafeEqual(await digest(a),await digest(b)); }
 const akunPublik = (row) =>
   row
     ? {
@@ -483,10 +468,10 @@ const akunPublik = (row) =>
 // username yang dipakai sistem, tidak boleh diambil pelanggan
 const USERNAME_SISTEM = new Set(['admin', 'administrator', 'mxmlsm']);
 
-export const getAkunByHp = async (hp) =>
+const getAkunByHp = async (hp) =>
   akunPublik((await db.query('SELECT * FROM akun WHERE hp = ?').get(hp)));
 
-export async function buatAkun({ username, nama, hp, password, ulangi }) {
+async function buatAkun({ username, nama, hp, password, ulangi }) {
   const user = String(username || '').trim();
   const sandi = String(password || '');
   const namaBersih = String(nama || '').trim().slice(0, 60) || null;
@@ -495,7 +480,7 @@ export async function buatAkun({ username, nama, hp, password, ulangi }) {
     return { ok: false, pesan: 'Username 3 sampai 20 karakter. Pakai huruf, angka, titik, atau garis bawah.' };
   if (USERNAME_SISTEM.has(user.toLowerCase()))
     return { ok: false, pesan: 'Username ini dipakai sistem. Pilih username lain.' };
-  if (sandi.length < MIN_PASSWORD)
+  if (sandi.length < MIN_PASSWORD || sandi.length > 256)
     return { ok: false, pesan: `Password minimal ${MIN_PASSWORD} karakter.` };
   if (ulangi !== undefined && sandi !== String(ulangi))
     return { ok: false, pesan: 'Ulangi password tidak sama.' };
@@ -512,7 +497,7 @@ export async function buatAkun({ username, nama, hp, password, ulangi }) {
   const akunId = await db.transaction(async () => {
     const hasil = (await db
       .prepare('INSERT INTO akun (username, password, nama, hp, dibuat_pada) VALUES (?, ?, ?, ?, ?)')
-      .run(user, hashSandi(sandi), namaBersih, cekHp.nilai, waktu));
+      .run(user, await hashSandi(sandi), namaBersih, cekHp.nilai, waktu));
 
     const pelanggan = await getPelanggan(cekHp.nilai);
     if (!pelanggan) {
@@ -537,16 +522,16 @@ export async function buatAkun({ username, nama, hp, password, ulangi }) {
   };
 }
 
-export async function masukAkun({ username, password }) {
+async function masukAkun({ username, password }) {
   const user = String(username || '').trim();
   const row = (await db.query('SELECT * FROM akun WHERE username = ?').get(user));
-  if (!row || !cocokSandi(String(password || ''), row.password))
+  if (!row || !(row.peran === 'admin' ? (user.toLowerCase() === env.ADMIN_USERNAME.toLowerCase() && await equalSecret(String(password||''),env.ADMIN_PASSWORD)) : await cocokSandi(String(password || ''), row.password)))
     return { ok: false, pesan: 'Username atau password salah.' };
   (await db.prepare('UPDATE akun SET terakhir_masuk = ? WHERE id = ?').run(now(), row.id));
   return { ok: true, akun: akunPublik(row) };
 }
 
-export async function buatSesi(akunId) {
+async function buatSesi(akunId) {
   const token = randomBytes(32).toString('hex');
   const kedaluwarsa = new Date(Date.now() + DURASI_SESI * 1000).toISOString();
   (await db.prepare('INSERT INTO sesi (token, akun_id, dibuat_pada, kedaluwarsa) VALUES (?, ?, ?, ?)').run(
@@ -558,7 +543,7 @@ export async function buatSesi(akunId) {
   return token;
 }
 
-export async function akunDariSesi(token) {
+async function akunDariSesi(token) {
   if (!token) return null;
   const row = (await db
     .query(
@@ -567,6 +552,7 @@ export async function akunDariSesi(token) {
     )
     .get(token));
   if (!row) return null;
+  if (row.peran === 'admin' && row.username.toLowerCase() !== env.ADMIN_USERNAME.toLowerCase()) return null;
   if (row.kedaluwarsa <= now()) {
     await hapusSesi(token);
     return null;
@@ -574,33 +560,21 @@ export async function akunDariSesi(token) {
   return akunPublik(row);
 }
 
-export async function hapusSesi(token) {
+async function hapusSesi(token) {
   if (token) (await db.prepare('DELETE FROM sesi WHERE token = ?').run(token));
 }
 
-export const jumlahAkun = async () => (await db.query('SELECT COUNT(*) AS n FROM akun').get()).n;
+const jumlahAkun = async () => (await db.query('SELECT COUNT(*) AS n FROM akun').get()).n;
 
 // Akun admin memakai tabel akun yang sama dengan pelanggan, hanya beda peran.
 // Password admin selalu diambil dari ADMIN_PASSWORD, jadi bisa diganti kapan saja.
-export async function pastikanAdmin({ username, password }) {
-  const user = String(username || '').trim();
-  const sandi = String(password || '');
-  if (!USERNAME_RE.test(user)) return { ok: false, pesan: 'ADMIN_USERNAME tidak valid.' };
-  if (sandi.length < MIN_PASSWORD) return { ok: false, pesan: 'ADMIN_PASSWORD minimal 8 karakter.' };
-
-  const ada = (await db.query('SELECT id, peran FROM akun WHERE username = ?').get(user));
-  if (!ada) {
-    (await db.prepare(
-      `INSERT INTO akun (username, password, nama, hp, peran, dibuat_pada)
-       VALUES (?, ?, ?, ?, 'admin', ?)`
-    ).run(user, hashSandi(sandi), 'Admin Toko', '', now()));
-    return { ok: true, dibuat: true };
-  }
-  if (ada.peran !== 'admin') return {ok:false,pesan:'Username admin sudah dipakai pelanggan.'};
-  (await db.prepare("UPDATE akun SET peran = 'admin', password = ? WHERE id = ?").run(
-    hashSandi(sandi),
-    ada.id
-  ));
-  return { ok: true, dibuat: false };
+async function pastikanAdmin({username,password}) {
+  if (!USERNAME_RE.test(username) || password.length<16) throw new Error('Invalid admin configuration');
+  await execute("INSERT OR IGNORE INTO akun (username,password,nama,hp,peran,dibuat_pada) VALUES (?,?,'Admin Toko','','admin',?)",[username,'env-admin',now()]);
+  const row = await db.query('SELECT * FROM akun WHERE username=?').get(username);
+  if(row?.peran !== 'admin') throw new Error('Admin username conflict');
+  return {ok:true};
 }
 
+return {initialize,pastikanAdmin,close:()=>client.close(),listPesanan,listPesananPelanggan,getPesanan,tambahPesanan,importPesanan,listKodeRedeem,stokKategori,importKodeRedeem,getPelanggan,listPelanggan,listVoucher,listRewards,statistik,normalisasiHp,klaimPoin,tukarReward,getAkunByHp,buatAkun,masukAkun,buatSesi,akunDariSesi,hapusSesi,jumlahAkun};
+}
